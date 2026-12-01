@@ -100,15 +100,15 @@ export default function App() {
           logLevel: 'ERROR',
           exceptionType: 'SqliteException',
           message: `SQLite Error 19: 'FOREIGN KEY constraint failed' at DocumentStore.CommitChunk(docId: ${Math.floor(Math.random() * 1000)})`,
-          stackTrace: 'at Microsoft.Data.Sqlite.SqliteCommand.ExecuteNonQuery()\nat NoCodeRag.Infrastructure.SqliteVectorStore.IndexChunksAsync() in /SqliteVectorStore.cs:line 128',
-          source: 'NexusRAG.VectorStore'
+          stackTrace: 'at Microsoft.Data.Sqlite.SqliteCommand.ExecuteNonQuery()\nat DemoApp.Infrastructure.SqliteVectorStore.IndexChunksAsync() in /SqliteVectorStore.cs:line 128',
+          source: 'DemoApp.VectorStore'
         },
         {
           logLevel: 'ERROR',
           exceptionType: 'HttpRequestException',
           message: 'Gemini API 429: Resource Exhausted (Quota limit reached for model gemini-2.5-flash)',
-          stackTrace: 'at System.Net.Http.HttpClient.SendAsync()\nat NoCodeRag.Infrastructure.GeminiRagService.QueryRagAsync() in /GeminiRagService.cs:line 204',
-          source: 'NexusRAG.AiClient'
+          stackTrace: 'at System.Net.Http.HttpClient.SendAsync()\nat DemoApp.Infrastructure.GeminiRagService.QueryRagAsync() in /GeminiRagService.cs:line 204',
+          source: 'DemoApp.AiClient'
         }
       ];
       await ingestLogs(selectedProject.id, simulatedErrors);

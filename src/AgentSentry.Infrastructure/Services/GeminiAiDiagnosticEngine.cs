@@ -25,7 +25,7 @@ public class GeminiAiDiagnosticEngine : IAiDiagnosticEngine
         var apiKey = RuntimeApiKey ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? "";
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoCodeRagSolution");
+            var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentSentry");
             var keyTxt = Path.Combine(appData, "gemini_key.txt");
             if (File.Exists(keyTxt))
             {
@@ -34,7 +34,7 @@ public class GeminiAiDiagnosticEngine : IAiDiagnosticEngine
         }
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            var configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoCodeRagSolution", "gemini_config.json");
+            var configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentSentry", "gemini_config.json");
             if (File.Exists(configPath))
             {
                 try

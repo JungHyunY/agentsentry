@@ -12,7 +12,7 @@ public class ConfigController : ControllerBase
     public IActionResult GetGeminiConfig()
     {
         var apiKey = GeminiAiDiagnosticEngine.RuntimeApiKey ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? "";
-        var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoCodeRagSolution");
+        var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentSentry");
         var keyTxt = Path.Combine(appData, "gemini_key.txt");
 
         if (string.IsNullOrWhiteSpace(apiKey) && System.IO.File.Exists(keyTxt))
@@ -47,7 +47,7 @@ public class ConfigController : ControllerBase
         // Persist to local user AppData
         try
         {
-            var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NoCodeRagSolution");
+            var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentSentry");
             Directory.CreateDirectory(appData);
             System.IO.File.WriteAllText(Path.Combine(appData, "gemini_key.txt"), key);
         }

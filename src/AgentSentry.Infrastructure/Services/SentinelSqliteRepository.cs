@@ -116,10 +116,10 @@ CREATE INDEX IF NOT EXISTS idx_logs_level ON SentinelLogs(LogLevel);
         {
             var p1 = new SentinelProject
             {
-                Id = "proj_nexus_rag",
-                Name = "NexusRAG Studio",
-                Description = "AI 문서 검색 및 색인 RAG 시스템 관제",
-                ApiKey = "sec_nexus_rag_key_2026",
+                Id = "demo-project",
+                Name = "Demo Project",
+                Description = "Default demo project for AgentSentry telemetry and AI diagnosis",
+                ApiKey = "sec_demo_project_key",
                 Environment = "Production"
             };
             var p2 = new SentinelProject
