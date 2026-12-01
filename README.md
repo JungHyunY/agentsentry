@@ -1,4 +1,4 @@
-# AgentSentry 🛡️
+﻿# AgentSentry 🛡️
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Engine: .NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
@@ -16,7 +16,7 @@ Traditional crash logging solutions were designed for manual inspection via brow
 
 **AgentSentry is engineered agent-first:**
 - **Compact Architecture:** Runs on a single .NET 10 service backed by SQLite. Starts in seconds with less than 100MB memory.
-- **Token-Optimized MCP Design:** Two-tier progressive disclosure reduces agent context consumption by up to 95%.
+- **Token-Optimized MCP Design:** Two-tier progressive disclosure returns compact tables and sliced stack traces instead of raw JSON (measured ~7x smaller for a single incident; the gap grows with stack depth and incident count).
 - **Autonomous Healing Loop:** Groups high-frequency errors into unique incidents and generates root cause analysis (RCA) along with git diff suggestions.
 
 ---
@@ -36,7 +36,7 @@ flowchart LR
 
 ---
 
-## Token-Optimized MCP Design (95% Token Savings)
+## Token-Optimized MCP Design
 
 AgentSentry solves the context bloat problem with a **two-tier progressive disclosure pattern**:
 
@@ -47,12 +47,12 @@ Instead of flooding the agent with raw JSON logs, the MCP server returns a conde
 | `a8f102c4` | CRITICAL | NullReferenceException | Object reference not set to an instance... | 14,230 | 2026-12-01 11:00:23 |
 | `b92d77e1` | ERROR | TimeoutException | Database query timed out after 30s | 512 | 2026-12-01 10:58:11 |
 ```
-*Token cost: ~150 tokens (vs 15,000+ tokens for raw logs).*
+*Measured: 200 chars vs 1,482 chars of raw API JSON for one incident.*
 
 ### 2. Tier-2 Surgical Inspection (`inspect_incident`)
 The agent requests details only for the incident it investigates. The server slices the stack trace to the top relevant frames and omits repetitive noisy metadata.
 
-### 3. Autonomous Healing (`get_root_cause_and_patch`)
+### 3. On-Demand Diagnosis (`diagnose_incident`)
 Generates an AI root cause diagnosis and git diff patch directly inside the agent session:
 ```diff
 --- a/src/Services/PaymentService.cs
@@ -124,10 +124,10 @@ Mount `SKILL.md` or register the MCP server in `mcp_config.json`.
 
 | Tool | Purpose | Avg Tokens |
 | :--- | :--- | :---: |
-| `list_incidents(status, limit)` | Compact table of active incident clusters | ~150 tokens |
-| `inspect_incident(id, max_frames)` | Sliced stack trace and error context | ~300 tokens |
-| `get_root_cause_and_patch(id)` | Gemini AI root cause analysis and git diff patch | ~500 tokens |
-| `resolve_incident(id, note)` | Marks incident resolved on the server | ~50 tokens |
+| `list_incidents(status, severity, limit)` | Compact table of incident clusters (accepts 8-char ids downstream) | ~50 tokens/row |
+| `inspect_incident(id, max_frames)` | One incident, stack trace cut to top N frames | ~100 tokens |
+| `diagnose_incident(id)` | Server-side AI root cause, remediation steps, suggested fix | varies |
+| `set_incident_status(id, status)` | Open / Investigating / Resolved / Ignored | ~10 tokens |
 
 ---
 

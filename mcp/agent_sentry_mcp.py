@@ -1,156 +1,134 @@
 #!/usr/bin/env python3
 """
-AgentSentry MCP Server
-Token-optimized Model Context Protocol server for AI coding agents (Cursor, Claude Code, Antigravity).
-Enables AI agents to query live incidents, analyze root causes, and propose code fixes with 95% token savings.
+AgentSentry MCP Server.
+Token-optimized MCP bridge for AI coding agents.
+Pattern: compact list -> sliced detail -> on-demand diagnosis.
 """
-import os
-import urllib.request
-import urllib.error
 import json
+import os
+import urllib.error
+import urllib.request
+
 from fastmcp import FastMCP
 
 mcp = FastMCP("agent-sentry")
 
-API_BASE = os.environ.get("AGENTSENTRY_API_URL", "http://localhost:5050").rstrip("/")
+API_BASE = os.environ.get("AGENTSENTRY_API_URL", "http://localhost:5050").rstrip("/") + "/api/v1"
 
 
-def _http_get(endpoint: str):
-    url = f"{API_BASE}{endpoint}"
-    req = urllib.request.Request(url, headers={"User-Agent": "AgentSentry-MCP/1.0", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as res:
-            return json.loads(res.read().decode("utf-8"))
-    except urllib.error.URLError as e:
-        return {"error": f"Failed to connect to AgentSentry API ({url}): {str(e)}"}
-
-
-def _http_post(endpoint: str, data: dict = None):
-    url = f"{API_BASE}{endpoint}"
-    payload = json.dumps(data or {}).encode("utf-8")
+def _request(method: str, path: str, body: dict | None = None, timeout: int = 15):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"User-Agent": "AgentSentry-MCP/1.0", "Content-Type": "application/json", "Accept": "application/json"},
-        method="POST"
+        f"{API_BASE}{path}",
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as res:
-            return json.loads(res.read().decode("utf-8"))
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            raw = res.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        return {"error": f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:200]}"}
     except urllib.error.URLError as e:
-        return {"error": f"Failed to connect to AgentSentry API ({url}): {str(e)}"}
+        return {"error": f"Cannot reach AgentSentry at {API_BASE}: {e.reason}"}
+
+
+def _one_line(text: str | None, limit: int) -> str:
+    return (text or "").replace("\n", " ").replace("|", "/").strip()[:limit]
 
 
 @mcp.tool()
-def list_incidents(status: str = "OPEN", limit: int = 10) -> str:
-    """[Tier-1 Progressive Disclosure] Lists open incidents in a token-efficient compact table (~150 tokens).
-    Use this first to triage without burning context tokens on raw logs or stack traces.
-    - status: 'OPEN', 'RESOLVED', or 'ALL'
-    - limit: max number of incidents to return (default 10)
+def list_incidents(status: str = "Open", severity: str = "", limit: int = 10) -> str:
+    """Tier 1: compact table of incident clusters (~150 tokens). Call this first.
+    status: Open | Investigating | Resolved | Ignored | "" (all). severity: Critical | High | Medium | Low | "".
     """
-    data = _http_get(f"/api/incidents?limit={limit}")
+    query = "&".join(f"{k}={v}" for k, v in (("status", status), ("severity", severity)) if v)
+    data = _request("GET", f"/incidents{'?' + query if query else ''}")
     if isinstance(data, dict) and "error" in data:
-        return f"AgentSentry Error: {data['error']}"
+        return data["error"]
+    if not data:
+        return "No incidents."
 
-    incidents = data if isinstance(data, list) else data.get("items", [])
-    if not incidents:
-        return "No active incidents found. All systems operational."
+    rows = ["| id | sev | type | title | count | last_seen_utc |", "|---|---|---|---|---|---|"]
+    for inc in data[:limit]:
+        rows.append(
+            f"| {inc['id'][:8]} | {inc.get('severity')} | {_one_line(inc.get('exceptionType'), 30)} "
+            f"| {_one_line(inc.get('title'), 60)} | {inc.get('occurrenceCount', 1)} | {str(inc.get('lastSeenUtc', ''))[:19]} |"
+        )
+    if len(data) > limit:
+        rows.append(f"... {len(data) - limit} more")
+    return "\n".join(rows)
 
-    lines = [
-        "| ID | Severity | Type | Message | Count | Last Seen |",
-        "| :--- | :---: | :--- | :--- | :---: | :--- |"
-    ]
-    for inc in incidents[:limit]:
-        inc_id = str(inc.get("id") or inc.get("clusterHash") or "-")[:8]
-        sev = inc.get("severity") or "ERROR"
-        etype = inc.get("exceptionType") or "Error"
-        msg = (inc.get("sampleMessage") or inc.get("title") or "").replace("\n", " ")[:60]
-        cnt = inc.get("totalOccurrences") or inc.get("count") or 1
-        last = str(inc.get("lastSeenAt") or inc.get("timestamp") or "")[:19]
-        lines.append(f"| `{inc_id}` | **{sev}** | `{etype}` | {msg} | {cnt:,} | {last} |")
 
-    lines.append("\n*Tip: Call `inspect_incident(incident_id)` for sliced stack frames and code context.*")
-    return "\n".join(lines)
+def _resolve_id(short_id: str) -> str | None:
+    if len(short_id) >= 32:
+        return short_id
+    data = _request("GET", "/incidents")
+    if isinstance(data, dict):
+        return None
+    matches = [i["id"] for i in data if i["id"].startswith(short_id)]
+    return matches[0] if len(matches) == 1 else None
 
 
 @mcp.tool()
 def inspect_incident(incident_id: str, max_frames: int = 5) -> str:
-    """[Tier-2 Surgical Inspection] Retrieves detailed diagnostic context for a specific incident.
-    Token-optimized: Slices stack trace to top N frames and strips irrelevant noisy metadata.
-    - incident_id: The ID or cluster hash from list_incidents
-    - max_frames: Maximum stack trace frames to inspect (default 5)
-    """
-    data = _http_get(f"/api/incidents/{incident_id}")
-    if isinstance(data, dict) and "error" in data:
-        return f"Error retrieving incident `{incident_id}`: {data['error']}"
+    """Tier 2: one incident with stack trace sliced to top frames. Accepts the 8-char id from list_incidents."""
+    full_id = _resolve_id(incident_id)
+    if not full_id:
+        return f"Incident '{incident_id}' not found or ambiguous."
+    inc = _request("GET", f"/incidents/{full_id}")
+    if "error" in inc:
+        return inc["error"]
 
-    trace = data.get("stackTrace") or data.get("sampleStackTrace") or ""
-    trace_lines = [line.strip() for line in trace.split("\n") if line.strip()]
-    sliced_trace = "\n  ".join(trace_lines[:max_frames]) if trace_lines else "No stack trace available."
-
+    frames = [l.strip() for l in (inc.get("sampleStackTrace") or "").splitlines() if l.strip()]
     out = [
-        f"## 🚨 Incident Details: `{incident_id}`",
-        f"- **Exception:** `{data.get('exceptionType') or 'Unknown'}`",
-        f"- **Message:** {data.get('sampleMessage') or data.get('title') or '-'}",
-        f"- **Occurrences:** {data.get('totalOccurrences', 1):,} times",
-        f"- **First Seen:** {data.get('firstSeenAt') or '-'} | **Last Seen:** {data.get('lastSeenAt') or '-'}",
-        f"- **Service/Project:** {data.get('project') or data.get('service') or 'Default'}",
-        "\n### 🔍 Sliced Stack Trace (Top Frames):",
-        f"```text\n  {sliced_trace}\n```",
+        f"id: {full_id}",
+        f"project: {inc.get('projectName')} ({inc.get('environment')})",
+        f"type: {inc.get('exceptionType')} | severity: {inc.get('severity')} | status: {inc.get('status')}",
+        f"count: {inc.get('occurrenceCount')} | velocity/min: {inc.get('recentVelocityPerMin')}",
+        f"message: {_one_line(inc.get('sampleMessage') or inc.get('title'), 300)}",
+        "stack (top frames):",
+        *[f"  {f}" for f in frames[:max_frames]],
     ]
-
-    diagnosis = data.get("aiDiagnosis")
-    if diagnosis:
-        out.extend([
-            "\n### 🤖 Existing AI Diagnosis:",
-            f"- **Root Cause:** {diagnosis.get('rootCause') or '-'}",
-            f"- **Fix Suggestion:** {diagnosis.get('fixSuggestion') or '-'}"
-        ])
-
-    out.append("\n*Call `get_root_cause_and_patch(incident_id)` to generate an automated code patch diff.*")
+    if len(frames) > max_frames:
+        out.append(f"  ... {len(frames) - max_frames} more frames")
+    diag = inc.get("diagnosis")
+    if diag:
+        out.append(f"cached_root_cause: {_one_line(diag.get('rootCause'), 300)}")
     return "\n".join(out)
 
 
 @mcp.tool()
-def get_root_cause_and_patch(incident_id: str) -> str:
-    """[Autonomous Healing] Generates an AI root cause analysis (RCA) and source code patch diff for an incident.
-    Powered by Gemini AI integrated into AgentSentry.
-    - incident_id: The ID of the incident to diagnose and fix
-    """
-    res = _http_post(f"/api/incidents/{incident_id}/diagnose")
-    if isinstance(res, dict) and "error" in res:
-        return f"Diagnosis failed: {res['error']}"
-
-    rca = res.get("rootCause") or res.get("summary") or "Under investigation"
-    fix = res.get("fixSuggestion") or res.get("suggestedFix") or "Check input parameters"
-    diff = res.get("codePatch") or res.get("diff") or ""
+def diagnose_incident(incident_id: str) -> str:
+    """Tier 3: run server-side AI root-cause analysis. Returns root cause, steps and suggested fix."""
+    full_id = _resolve_id(incident_id)
+    if not full_id:
+        return f"Incident '{incident_id}' not found or ambiguous."
+    diag = _request("POST", f"/incidents/{full_id}/diagnose", timeout=60)
+    if "error" in diag:
+        return diag["error"]
 
     out = [
-        f"## 🩺 Autonomous Root Cause Analysis (`{incident_id}`)",
-        f"### 1. Root Cause Analysis (RCA)",
-        f"{rca}",
-        f"\n### 2. Recommended Solution",
-        f"{fix}"
+        f"root_cause: {diag.get('rootCause')}",
+        f"impact: {diag.get('impactScope')}",
+        f"confidence: {diag.get('confidencePercentage')}% ({diag.get('modelUsed')})",
+        "steps:",
+        *[f"  {i + 1}. {s}" for i, s in enumerate(diag.get("remediationSteps") or [])],
     ]
-
-    if diff:
-        out.extend([
-            f"\n### 3. Proposed Code Patch (Git Diff)",
-            f"```diff\n{diff}\n```"
-        ])
+    if diag.get("suggestedCodeFix"):
+        out += ["suggested_fix:", diag["suggestedCodeFix"]]
     return "\n".join(out)
 
 
 @mcp.tool()
-def resolve_incident(incident_id: str, resolution_note: str = "Resolved by AI Agent") -> str:
-    """Marks an incident as RESOLVED once the patch has been verified and applied.
-    - incident_id: The ID of the incident to close
-    - resolution_note: Brief note or commit hash fixing the issue
-    """
-    res = _http_post(f"/api/incidents/{incident_id}/resolve", {"note": resolution_note})
-    if isinstance(res, dict) and "error" in res:
-        return f"Failed to resolve incident: {res['error']}"
-    return f"Incident `{incident_id}` successfully marked as RESOLVED. Note: '{resolution_note}'"
+def set_incident_status(incident_id: str, status: str = "Resolved") -> str:
+    """Update status after a verified fix. status: Open | Investigating | Resolved | Ignored."""
+    full_id = _resolve_id(incident_id)
+    if not full_id:
+        return f"Incident '{incident_id}' not found or ambiguous."
+    res = _request("PATCH", f"/incidents/{full_id}/status", {"status": status})
+    return res.get("error") or f"{full_id[:8]} -> {status}"
 
 
 if __name__ == "__main__":
