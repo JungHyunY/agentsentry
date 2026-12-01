@@ -1,0 +1,55 @@
+name: AgentSentry CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    name: Build AIOps Hub & Verify OS Agent
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Source Code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET 10.0
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Setup Node.js 20
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Setup Python 3.11 for OS Agent
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    # 1. Frontend UI Build
+    - name: Build Sentinel React SPA
+      run: |
+        cd src/sentinel-ui
+        npm ci
+        npm run build
+
+    # 2. Backend .NET Build & Publish
+    - name: Build & Publish Sentinel Backend API
+      run: |
+        dotnet restore
+        dotnet build --no-restore -c Release
+        dotnet publish src/AgentSentry.Api/AgentSentry.Api.csproj -c Release -o ./publish
+
+    # 3. OS Host Agent Syntax & Integrity Verification
+    - name: Verify Python Host Agent
+      run: |
+        python -m py_compile agent/sentinel_agent.py
+
+    # 4. Docker Container Packaging
+    - name: Build Sentinel Docker Image
+      run: |
+        docker build -t agentsentry/sentinel:latest -t agentsentry/sentinel:${{ github.sha }} .

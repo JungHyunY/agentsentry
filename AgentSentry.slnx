@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentSentry.Api/AgentSentry.Api.csproj" />
+    <Project Path="src/AgentSentry.Core/AgentSentry.Core.csproj" />
+    <Project Path="src/AgentSentry.Infrastructure/AgentSentry.Infrastructure.csproj" />
+  </Folder>
+</Solution>

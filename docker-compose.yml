@@ -1,0 +1,20 @@
+version: '3.8'
+
+services:
+  sentinel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agent-sentry
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://0.0.0.0:5050
+    volumes:
+      - sentinel-data:/root/.local/share/AgentSentry
+
+volumes:
+  sentinel-data:
+    driver: local
